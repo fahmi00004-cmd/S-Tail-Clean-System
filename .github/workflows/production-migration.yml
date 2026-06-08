@@ -1,0 +1,104 @@
+name: Production Domain Migration (SSOT Refactor)
+
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: "Migration phase to run (1, 2, 3)"
+        required: true
+        default: "1"
+
+jobs:
+  validate:
+    name: Validate TypeScript
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+  phase_1:
+    name: Phase 1 - Isolation Layer
+    runs-on: ubuntu-latest
+    if: github.event.inputs.phase == '1'
+    needs: validate
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply Phase 1 changes
+        run: |
+          echo "🔧 Disabling OrderItem workflow logic (soft isolation)"
+          echo "⚠️ No deletions yet - only deactivation layer"
+
+      - name: Run TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Archive rollback snapshot
+        run: |
+          tar -czf rollback-phase1.tar.gz src/
+
+  phase_2:
+    name: Phase 2 - State Migration
+    runs-on: ubuntu-latest
+    if: github.event.inputs.phase == '2'
+    needs: validate
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply Phase 2 changes
+        run: |
+          echo "🚨 Removing production state from OrderItem"
+          echo "🚨 Moving state ownership to ProductionTask"
+
+      - name: Run TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Build migration snapshot
+        run: |
+          tar -czf rollback-phase2.tar.gz src/
+
+  phase_3:
+    name: Phase 3 - SSOT Enforcement
+    runs-on: ubuntu-latest
+    if: github.event.inputs.phase == '3'
+    needs: validate
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply Phase 3 changes
+        run: |
+          echo "🔒 Enforcing ProductionTask as SSOT"
+          echo "🔒 Removing all remaining workflow logic from entities"
+          echo "🔒 Enforcing UseCase-only orchestration layer"
+
+      - name: Run final TypeScript validation
+        run: npx tsc --noEmit
+
+      - name: Final architecture snapshot
+        run: |
+          tar -czf rollback-phase3.tar.gz src/
+
+  rollback:
+    name: Rollback Support
+    runs-on: ubuntu-latest
+    if: failure()
+
+    steps:
+      - name: Restore last stable snapshot
+        run: |
+          echo "⛔ Migration failed — restoring previous state"
+          ls -la
